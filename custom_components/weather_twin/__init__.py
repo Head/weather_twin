@@ -172,7 +172,7 @@ class WeatherTwinCompareView(HomeAssistantView):
                 for i in range(days):
                     dt = now_local - timedelta(days=i)
                     d_str = dt.strftime("%Y-%m-%d")
-                    res = self._calc_day(cur, d_str, is_today=(i == 0), settings=settings, meta_map=meta_map)
+                    res = self._calc_day(cur, d_str, is_today=(i == 0), settings=settings, meta_map=meta_map, now_local=now_local)
                     if res:
                         results.append(res)
                 return {"today": results[0] if results else None, "history": results}
@@ -211,7 +211,7 @@ class WeatherTwinCompareView(HomeAssistantView):
             _LOGGER.exception("Error in Weather Twin comparison")
             return self.json({"error": str(e)}, status_code=500)
 
-    def _calc_day(self, cur, target_date_str, is_today, settings, meta_map):
+    def _calc_day(self, cur, target_date_str, is_today, settings, meta_map, now_local=None):
         temp_id = meta_map["temp"]
         gas_id = meta_map["gas"]
         wp_id = meta_map["wp"]
@@ -278,6 +278,26 @@ class WeatherTwinCompareView(HomeAssistantView):
         cost_dhw = round(wp_dhw_kwh * price_elec, 2)
         cost_extra = round(extra_kwh * price_elec, 2)
         cost_total_wp = round(cost_wp + cost_dhw + cost_extra, 2)
+
+        if is_today:
+            ref_now = now_local or dt_util.now()
+            raw_elapsed = ref_now.hour + (ref_now.minute / 60.0) + (ref_now.second / 3600.0)
+            elapsed_hours = max(raw_elapsed, 1.0)
+            proj_factor = 24.0 / elapsed_hours
+        else:
+            raw_elapsed = 24.0
+            elapsed_hours = 24.0
+            proj_factor = 1.0
+
+        proj_wp_kwh = round(wp_kwh * proj_factor, 2)
+        proj_wp_dhw_kwh = round(wp_dhw_kwh * proj_factor, 2)
+        proj_extra_kwh = round(extra_kwh * proj_factor, 2)
+        proj_total_elec_kwh = round(proj_wp_kwh + proj_wp_dhw_kwh + proj_extra_kwh, 2)
+
+        proj_cost_wp = round(proj_wp_kwh * price_elec, 2)
+        proj_cost_dhw = round(proj_wp_dhw_kwh * price_elec, 2)
+        proj_cost_extra = round(proj_extra_kwh * price_elec, 2)
+        proj_cost_total_wp = round(proj_cost_wp + proj_cost_dhw + proj_cost_extra, 2)
 
         # 3. Alle historischen Zwillingstage im Suchfenster finden (±1.0 °C in jedem vorhandenen Zeitfenster)
         search_start_ts = (target_dt - timedelta(days=int(settings["search_days_max"]))).timestamp()
@@ -354,6 +374,18 @@ class WeatherTwinCompareView(HomeAssistantView):
                 "cost_hist_total": 0.0,
                 "cost_hist_detail": {"gas": 0.0, "h": 0.0, "ww": 0.0, "k": 0.0},
                 "savings_eur": None,
+                "is_today": is_today,
+                "elapsed_hours": round(elapsed_hours, 2),
+                "elapsed_hours_real": round(raw_elapsed, 2),
+                "proj_factor": round(proj_factor, 3),
+                "proj_wp_kwh": proj_wp_kwh,
+                "proj_wp_dhw_kwh": proj_wp_dhw_kwh,
+                "proj_extra_kwh": proj_extra_kwh,
+                "proj_total_elec_kwh": proj_total_elec_kwh,
+                "proj_cost_wp": proj_cost_total_wp,
+                "proj_cost_wp_detail": {"h": proj_cost_wp, "ww": proj_cost_dhw, "k": proj_cost_extra},
+                "proj_savings_eur": None,
+                "matched_days": [],
             }
 
         # 4. Für alle gefundenen Zwillingstage die Energiewerte abrufen und den Median bilden
@@ -362,6 +394,7 @@ class WeatherTwinCompareView(HomeAssistantView):
         hist_dhw_list = []
         hist_extra_list = []
         hist_total_cost_list = []
+        matched_days = []
 
         ref_avgs = []
         ref_nights = []
@@ -389,8 +422,24 @@ class WeatherTwinCompareView(HomeAssistantView):
             hist_dhw_list.append(hd_val)
             hist_extra_list.append(he_val)
 
-            day_total_cost = (g_val * price_gas) + ((hw_val + hd_val + he_val) * price_elec)
+            day_elec = round(hw_val + hd_val + he_val, 2)
+            day_total_cost = (g_val * price_gas) + (day_elec * price_elec)
             hist_total_cost_list.append(day_total_cost)
+
+            r_dt = datetime.strptime(r_date, "%Y-%m-%d")
+            matched_days.append({
+                "date": r_dt.strftime("%d.%m.%Y"),
+                "date_iso": r_date,
+                "temp": round(m["h_avg"], 1) if m["h_avg"] is not None else None,
+                "t_night": round(m["h_night"], 1) if m["h_night"] is not None else None,
+                "t_morn": round(m["h_morn"], 1) if m["h_morn"] is not None else None,
+                "t_aft": round(m["h_aft"], 1) if m["h_aft"] is not None else None,
+                "gas_kwh": g_val,
+                "elec_kwh": day_elec,
+                "cost_total": round(day_total_cost, 2),
+            })
+
+        matched_days.sort(key=lambda x: x["date_iso"], reverse=True)
 
         # Mediane für Verbrauch und Kosten berechnen
         med_gas_kwh = round(median(gas_list), 2)
@@ -408,6 +457,7 @@ class WeatherTwinCompareView(HomeAssistantView):
         # Median der Gesamtkosten (und Konsistenz mit den Teilkosten)
         cost_hist_total = round(cost_gas + cost_hist_elec, 2)
         savings = round(cost_hist_total - cost_total_wp, 2)
+        proj_savings = round(cost_hist_total - proj_cost_total_wp, 2)
 
         return {
             "target_date_iso": target_date_str,
@@ -438,4 +488,16 @@ class WeatherTwinCompareView(HomeAssistantView):
             "cost_hist_total": cost_hist_total,
             "cost_hist_detail": {"gas": cost_gas, "h": cost_hist_wp, "ww": cost_hist_dhw, "k": cost_hist_extra},
             "savings_eur": savings,
+            "is_today": is_today,
+            "elapsed_hours": round(elapsed_hours, 2),
+            "elapsed_hours_real": round(raw_elapsed, 2),
+            "proj_factor": round(proj_factor, 3),
+            "proj_wp_kwh": proj_wp_kwh,
+            "proj_wp_dhw_kwh": proj_wp_dhw_kwh,
+            "proj_extra_kwh": proj_extra_kwh,
+            "proj_total_elec_kwh": proj_total_elec_kwh,
+            "proj_cost_wp": proj_cost_total_wp,
+            "proj_cost_wp_detail": {"h": proj_cost_wp, "ww": proj_cost_dhw, "k": proj_cost_extra},
+            "proj_savings_eur": proj_savings,
+            "matched_days": matched_days,
         }
