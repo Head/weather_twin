@@ -1,0 +1,12 @@
+{
+  "domain": "weather_twin",
+  "name": "Energy Weather Twin",
+  "version": "1.0.0",
+  "config_flow": true,
+  "documentation": "https://github.com/Head/weather_twin",
+  "issue_tracker": "https://github.com/Head/weather_twin/issues",
+  "requirements": [],
+  "dependencies": ["http", "frontend", "panel_custom", "recorder"],
+  "codeowners": ["@Head"],
+  "iot_class": "local_polling"
+}

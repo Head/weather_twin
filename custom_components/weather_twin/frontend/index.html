@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <title>Energy Weather Twin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #111111;
+      --card: #1c1c1c;
+      --border: #2c2c2c;
+      --primary: #03a9f4;
+      --success: #4cd964;
+      --warn: #d9822b;
+      --danger: #ff6b6b;
+      --text: #e1e1e1;
+      --muted: #888888;
+      --muted-light: #aaaaaa;
+      
+      /* Definierte Segment-Farben */
+      --col-h: #0088cc;
+      --col-ww: #2b5c8f;
+      --col-k: #008891;
+      --col-gas: #d9822b;
+      --col-hist-elec: #9c7a23;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; font-weight: 600; }
+    .tabs button, .chart-toggle button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-left: 6px;
+      font-weight: 500;
+      font-size: 0.86rem;
+      transition: all 0.15s ease;
+    }
+    .tabs button.active, .chart-toggle button.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .metric-label { font-size: 0.85rem; color: var(--muted-light); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-val { font-size: 1.7rem; font-weight: 700; margin: 6px 0; }
+    .metric-sub { font-size: 0.85rem; color: var(--muted-light); line-height: 1.4; }
+    
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .badge-drive { background: rgba(3, 169, 244, 0.18); color: #4fc3f7; }
+    .badge-fuel { background: rgba(217, 130, 43, 0.18); color: #ffb74d; }
+    .twin-pill {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted-light);
+      padding: 1px 7px;
+      border-radius: 10px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      margin-left: 6px;
+    }
+
+    /* Tabelle & Neues 4-Spalten-Layout */
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.92rem; }
+    th, td { padding: 12px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted-light); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    
+    /* Inline-Legende im Tabellen-Header */
+    .table-header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .inline-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.8rem;
+      color: var(--muted-light);
+      align-items: center;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Spalte 2: Direktvergleich Heute vs. Damals */
+    .val-today {
+      color: #0099ff;
+      font-weight: 700;
+      font-size: 1.05rem;
+      line-height: 1.2;
+    }
+    .val-hist-line {
+      margin-top: 3px;
+      font-size: 0.9rem;
+      line-height: 1.2;
+    }
+    .val-vs { color: var(--muted); font-weight: 400; }
+    .val-hist { color: var(--col-gas); font-weight: 600; }
+
+    /* Spalte 3: Zweizeiliges Ersparnis-Badge */
+    .sav-badge {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 10px;
+      border-radius: 6px;
+      min-width: 68px;
+      line-height: 1.25;
+    }
+    .sav-badge.good {
+      background: rgba(40, 167, 69, 0.2);
+      border: 1px solid rgba(40, 167, 69, 0.4);
+      color: #4cd964;
+    }
+    .sav-badge.bad {
+      background: rgba(220, 53, 69, 0.2);
+      border: 1px solid rgba(220, 53, 69, 0.4);
+      color: #ff6b6b;
+    }
+    .sav-main { font-weight: 700; font-size: 0.92rem; }
+    .sav-pct { font-size: 0.75rem; opacity: 0.9; margin-top: 1px; }
+
+    /* Spalte 4: Gestapelte Mini-Balken + Zusatzinfo */
+    .vis-cell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      width: 100%;
+      min-width: 260px;
+    }
+    .bars-stack {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.03);
+      padding: 6px 8px;
+      border-radius: 6px;
+    }
+    .bar-track {
+      width: 100%;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 10px;
+      border-radius: 5px;
+      overflow: hidden;
+      display: flex;
+      transition: width 0.3s ease;
+      min-width: 2px;
+    }
+    .bar-seg {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+    .bar-seg:hover {
+      filter: brightness(1.25);
+    }
+    .vis-side-info {
+      color: var(--muted);
+      font-size: 0.82rem;
+      white-space: nowrap;
+      text-align: right;
+      line-height: 1.35;
+      min-width: 78px;
+    }
+
+    .form-group { margin-bottom: 14px; }
+    label { display: block; margin-bottom: 5px; font-size: 0.9rem; font-weight: 500; }
+    select, input[type="number"], input[type="text"] {
+      width: 100%;
+      padding: 9px;
+      background: #141414;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+    .btn-save {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .notice-box {
+      background: rgba(3, 169, 244, 0.08);
+      border-left: 4px solid var(--primary);
+      padding: 12px;
+      font-size: 0.88rem;
+      color: var(--muted-light);
+      margin-bottom: 18px;
+      border-radius: 0 6px 6px 0;
+    }
+    .chart-container {
+      position: relative;
+      height: 380px;
+      width: 100%;
+      margin-top: 14px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>🌡️ Energy Weather Twin</h1>
+      <div style="font-size:0.85rem; color:var(--muted-light);">Median-Vergleich über 3 Temperatur-Tagesabschnitte (22–6 Uhr | 6–14 Uhr | 14–22 Uhr)</div>
+    </div>
+    <div class="tabs">
+      <button id="tabBtnDash" class="active" onclick="switchTab('dash')">Dashboard</button>
+      <button id="tabBtnConfig" onclick="switchTab('config')">Sensoren & Preise</button>
+    </div>
+  </header>
+
+  <div id="errorBanner" class="card hidden" style="border-color: var(--danger); color: #ff8a80;"></div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="viewDash">
+    <div class="notice-box">
+      <strong>Multi-Zwilling & Median:</strong> Für jeden Tag werden alle historischen Tage gesucht, deren Durchschnittstemperatur in den 3 Zeitzonen (22–6 Uhr, 6–14 Uhr, 14–22 Uhr) jeweils um maximal ±1,0 °C abweicht. Aus allen Treffern wird der <strong>Median</strong> gebildet, um Ausreißer (z. B. Urlaubstage) herauszufiltern.
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="metric-label">Temperaturen Heute <span class="badge badge-drive" id="dMatchBadge">0 Zwillinge</span></div>
+        <div class="metric-val" id="dTempZones">-- / -- / -- °C</div>
+        <div class="metric-sub" id="dTempSub">22–6h | 6–14h | 14–22h (Ø -- °C)</div>
+      </div>
+
+      <div class="card">
+        <div class="metric-label">Strom Heute (Total) <span class="badge badge-drive">Aktuell</span></div>
+        <div class="metric-val" id="dElecToday">-- kWh</div>
+        <div class="metric-sub" id="dElecSub">H: -- kWh | WW: -- kWh | K: -- kWh</div>
+      </div>
+
+      <div class="card">
+        <div class="metric-label">Damals (Median) <span class="badge badge-fuel">Historisch</span></div>
+        <div class="metric-val" id="dGasRef">-- kWh</div>
+        <div class="metric-sub" id="dHistSub">Gas: -- | H: -- | WW: -- | K: --</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="metric-label">Kosten-Vergleich (Heute vs. Median der Wetter-Zwillinge)</div>
+      <div class="grid-3" style="margin-top: 10px;">
+        <div>
+          <div class="metric-sub">Kosten Heute (Total)</div>
+          <div style="font-size:1.5rem; font-weight:600; color:#0099ff;" id="dCostWp">-- €</div>
+          <div class="metric-sub" id="dCostWpDetail" style="margin-top:4px;">H: -- € | WW: -- € | K: -- €</div>
+        </div>
+        <div>
+          <div class="metric-sub">Kosten Damals (Median Gas + Strom)</div>
+          <div style="font-size:1.5rem; font-weight:600; color:var(--col-gas);" id="dCostGas">-- €</div>
+          <div class="metric-sub" id="dCostHistDetail" style="margin-top:4px;">Gas: -- € | H: -- € | WW: -- € | K: -- €</div>
+        </div>
+        <div>
+          <div class="metric-sub">Tagesbilanz / 14-Tage</div>
+          <div style="display:flex; align-items:baseline; gap:12px;">
+            <span style="font-size:1.5rem; font-weight:700;" id="dSavings">-- €</span>
+            <span style="font-size:0.88rem; color:var(--muted-light);" id="dSavings14d">(14T: -- €)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHART CARD -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h3 style="margin:0; font-size:1.05rem;">Visueller 14-Tage-Vergleich (Heute vs. Median Damals)</h3>
+          <div style="font-size:0.8rem; color:var(--muted-light); margin-top:2px;">Umschaltung steuert synchron das Diagramm und die Detailtabelle unten</div>
+        </div>
+        <div class="chart-toggle">
+          <button id="btnChartCost" class="active" onclick="setChartMode('cost')">💶 Kosten (€)</button>
+          <button id="btnChartEnergy" onclick="setChartMode('energyElec')">⚡ Strom (kWh<sub>el</sub>)</button>
+          <button id="btnChartThermal" onclick="setChartMode('energyThermal')">🔥 Thermisch (kWh<sub>th</sub> COP)</button>
+        </div>
+      </div>
+      <div class="chart-container">
+        <canvas id="twinChart"></canvas>
+      </div>
+    </div>
+
+    <!-- TABLE CARD (4-Spalten-Layout mit Mini-Balken) -->
+    <div class="card">
+      <div class="table-header-bar">
+        <h3 style="margin:0; font-size:1.05rem;">Detailtabelle: Letzte 14 Tage</h3>
+        
+        <div class="inline-legend">
+          <span class="legend-item"><span class="legend-dot" style="background:var(--col-h);"></span>Heute: Heizung (H)</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--col-ww);"></span>Heute: Warmwasser (WW)</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--col-k);"></span>Heute: Klima (K)</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--col-gas);"></span>Damals: Gas</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--col-hist-elec);"></span>Damals: Strom (H/WW/K)</span>
+        </div>
+
+        <button class="btn-save" style="padding:6px 12px; font-size:0.82rem;" onclick="loadComparison()">🔄 Aktualisieren</button>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 170px;">Datum &amp; Ø Temp.</th>
+              <th id="thTotalCol" style="width: 150px;">Gesamtkosten</th>
+              <th style="width: 120px;">Ersparnis</th>
+              <th>Visueller Vergleich (Aufteilung)</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIG VIEW -->
+  <div id="viewConfig" class="card hidden">
+    <h3 style="margin-top:0;">Sensoren &amp; Preise konfigurieren</h3>
+    <div class="grid-3">
+      <div class="form-group">
+        <label>Außentemperatur-Sensor</label>
+        <select id="cfgTemp"></select>
+      </div>
+      <div class="form-group">
+        <label>Historischer Gaszähler (kWh)</label>
+        <select id="cfgGas"></select>
+      </div>
+      <div class="form-group">
+        <label>Wärmepumpe Heizung (kWh)</label>
+        <select id="cfgWp"></select>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="form-group">
+        <label>Brauchwasser-Wärmepumpe / Warmwasser (kWh)</label>
+        <select id="cfgWpDhw"></select>
+      </div>
+      <div class="form-group" style="grid-column: span 2;">
+        <label>Optionale Zusatzsensoren (z. B. Split-Klimaanlagen, Mehrfachauswahl mit Strg/Cmd)</label>
+        <select id="cfgExtra" multiple style="height: 70px;"></select>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="form-group">
+        <label>Strompreis (€/kWh)</label>
+        <input type="number" step="0.001" id="cfgPriceElec">
+      </div>
+      <div class="form-group">
+        <label>Historischer Gaspreis (€/kWh)</label>
+        <input type="number" step="0.001" id="cfgPriceGas">
+      </div>
+      <div class="form-group">
+        <label>Suchfenster Min / Max (Tage zurück)</label>
+        <div style="display:flex; gap:8px;">
+          <input type="number" id="cfgMinDays" placeholder="180">
+          <input type="number" id="cfgMaxDays" placeholder="550">
+        </div>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>
+        <input type="checkbox" id="cfgPushSensor">
+        Ergebnis als <code>sensor.wp_comparison_gas_reference</code> an Home Assistant senden
+      </label>
+    </div>
+
+    <button class="btn-save" onclick="saveConfig()">💾 Einstellungen speichern &amp; berechnen</button>
+  </div>
+</div>
+
+<script>
+  let allEntities = [];
+  let cachedHistory = [];
+  let chartInstance = null;
+  let currentChartMode = 'cost'; // 'cost' | 'energyElec' | 'energyThermal'
+
+  function switchTab(tab) {
+    document.getElementById('viewDash').classList.toggle('hidden', tab !== 'dash');
+    document.getElementById('viewConfig').classList.toggle('hidden', tab !== 'config');
+    document.getElementById('tabBtnDash').classList.toggle('active', tab === 'dash');
+    document.getElementById('tabBtnConfig').classList.toggle('active', tab === 'config');
+  }
+
+  function setChartMode(mode) {
+    currentChartMode = mode;
+    document.getElementById('btnChartCost').classList.toggle('active', mode === 'cost');
+    document.getElementById('btnChartEnergy').classList.toggle('active', mode === 'energyElec');
+    document.getElementById('btnChartThermal').classList.toggle('active', mode === 'energyThermal');
+    renderChart();
+    renderTable();
+  }
+
+  // Deutsche Zahlenformatierung mit Komma
+  function fmtNum(val, decimals = 2) {
+    if (val === null || val === undefined || isNaN(val)) return '--';
+    return Number(val).toFixed(decimals).replace('.', ',');
+  }
+
+  function fmtTemp(val) {
+    return val !== null && val !== undefined ? Number(val).toFixed(1).replace('.', ',') : '--';
+  }
+
+  // Realistischerer COP für 7 kW Aquarea an Heizkörpern (inkl. Tado-Vorlauf > 38 °C)
+  function getEstimatedCOP(temp) {
+    const t = (temp !== null && temp !== undefined) ? temp : 8.0;
+    // Bei 0 °C ca. COP 2.9, bei 10 °C ca. COP 3.8
+    return Math.max(1.8, Math.min(4.5, 2.9 + (t * 0.09)));
+  }
+
+  // Temperaturabhängiger COP für Mitsubishi Heavy Split-ACs (Luft-Luft im Teillastbetrieb)
+  function getEstimatedAcCOP(temp) {
+    const t = (temp !== null && temp !== undefined) ? temp : 8.0;
+    // Bei 0 °C ca. COP 3.4, bei 10 °C ca. COP 4.8
+    return Math.max(2.2, Math.min(5.5, 3.4 + (t * 0.14)));
+  }
+
+  // Berechnet für eine Zeile alle Werte abhängig vom gewählten Tab-Modus
+  function getRowMetrics(row, mode) {
+    const copToday = getEstimatedCOP(row.temp_today);
+    const copHist = getEstimatedCOP(row.temp_reference !== null ? row.temp_reference : row.temp_today);
+
+    // Immer auch Originalwerte für reichhaltige Tooltips bereithalten
+    const raw = {
+      h_eur: row.cost_wp_detail.h,
+      ww_eur: row.cost_wp_detail.ww,
+      k_eur: row.cost_wp_detail.k,
+      today_eur: row.cost_wp,
+      gas_eur: row.matched ? row.cost_hist_detail.gas : 0,
+      hist_elec_eur: row.matched ? (row.cost_hist_detail.h + row.cost_hist_detail.ww + row.cost_hist_detail.k) : 0,
+      hist_total_eur: row.matched ? row.cost_hist_total : 0,
+
+      h_kwh: row.wp_kwh,
+      ww_kwh: row.wp_dhw_kwh,
+      k_kwh: row.extra_kwh,
+      today_kwh: row.total_elec_kwh,
+      gas_kwh: row.matched ? row.gas_reference_kwh : 0,
+      hist_elec_kwh: row.matched ? row.hist_total_elec_kwh : 0,
+      hist_total_kwh: row.matched ? (row.gas_reference_kwh + row.hist_total_elec_kwh) : 0
+    };
+
+    if (mode === 'cost') {
+      return {
+        unit: '€',
+        decimals: 2,
+        heuteH: raw.h_eur,
+        heuteWW: raw.ww_eur,
+        heuteK: raw.k_eur,
+        heuteTotal: raw.today_eur,
+        damalsGas: raw.gas_eur,
+        damalsStrom: raw.hist_elec_eur,
+        damalsTotal: raw.hist_total_eur,
+        raw
+      };
+    } else if (mode === 'energyThermal') {
+      const acCopToday = getEstimatedAcCOP(row.temp_today);
+      const acCopHist = getEstimatedAcCOP(row.temp_reference !== null ? row.temp_reference : row.temp_today);
+      const gasEfficiency = 0.88; // 88 % Nutzungsgrad der alten Gastherme
+
+      const h_th = Math.round(row.wp_kwh * copToday * 10) / 10;
+      const ww_th = Math.round(row.wp_dhw_kwh * 2.8 * 10) / 10;
+      const k_th = Math.round(row.extra_kwh * acCopToday * 10) / 10;
+      const today_th = Math.round((h_th + ww_th + k_th) * 10) / 10;
+
+      const gas_th = row.matched ? Math.round(row.gas_reference_kwh * gasEfficiency * 10) / 10 : 0;
+      const hist_elec_th = row.matched
+        ? Math.round((row.hist_wp_kwh * copHist + row.hist_dhw_kwh * 2.8 + row.hist_extra_kwh * acCopHist) * 10) / 10
+        : 0;
+      const hist_total_th = Math.round((gas_th + hist_elec_th) * 10) / 10;
+
+      return {
+        unit: 'kWh',
+        decimals: 1,
+        heuteH: h_th,
+        heuteWW: ww_th,
+        heuteK: k_th,
+        heuteTotal: today_th,
+        damalsGas: gas_th,
+        damalsStrom: hist_elec_th,
+        damalsTotal: hist_total_th,
+        raw
+      };
+    } else {
+      // energyElec
+      return {
+        unit: 'kWh',
+        decimals: 1,
+        heuteH: raw.h_kwh,
+        heuteWW: raw.ww_kwh,
+        heuteK: raw.k_kwh,
+        heuteTotal: raw.today_kwh,
+        damalsGas: raw.gas_kwh,
+        damalsStrom: raw.hist_elec_kwh,
+        damalsTotal: raw.hist_total_kwh,
+        raw
+      };
+    }
+  }
+
+  // Custom Chart.js Plugin für schwebende Differenz-Badges über jedem Balkenpaar
+  const diffBadgePlugin = {
+    id: 'diffBadgePlugin',
+    afterDatasetsDraw(chart, args, pluginOptions) {
+      const { ctx } = chart;
+      const rows = pluginOptions.chronological || [];
+      if (!rows.length) return;
+
+      // Alle sichtbaren Bar-Metas für stack 'today' und 'hist' sammeln
+      const todayMetas = [];
+      const histMetas = [];
+      chart.data.datasets.forEach((ds, idx) => {
+        if (ds.type === 'bar' && chart.isDatasetVisible(idx)) {
+          if (ds.stack === 'today') todayMetas.push(chart.getDatasetMeta(idx));
+          if (ds.stack === 'hist') histMetas.push(chart.getDatasetMeta(idx));
+        }
+      });
+
+      ctx.save();
+      ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      rows.forEach((row, i) => {
+        if (!row.matched) return;
+        const m = getRowMetrics(row, currentChartMode);
+        const diff = m.heuteTotal - m.damalsTotal; // negativ = Ersparnis (Heute < Damals)
+
+        // Höchsten Punkt (kleinstes Y) und horizontale Mitte des Balkenpaares bestimmen
+        let minY = Infinity;
+        let sumX = 0;
+        let countX = 0;
+
+        [...todayMetas, ...histMetas].forEach(meta => {
+          const bar = meta.data[i];
+          if (bar && !isNaN(bar.y)) {
+            if (bar.y < minY) minY = bar.y;
+          }
+        });
+
+        if (todayMetas[0] && todayMetas[0].data[i]) {
+          sumX += todayMetas[0].data[i].x;
+          countX++;
+        }
+        if (histMetas[0] && histMetas[0].data[i]) {
+          sumX += histMetas[0].data[i].x;
+          countX++;
+        }
+
+        if (!isFinite(minY) || countX === 0) return;
+
+        const centerX = sumX / countX;
+        const badgeY = Math.max(14, minY - 15);
+
+        const sign = diff > 0 ? '+' : '';
+        const text = `${sign}${fmtNum(diff, m.decimals)} ${m.unit}`;
+
+        const isSaving = diff <= 0;
+        const bgColor = isSaving ? '#1e4620' : '#4c1d1d';
+        const txtColor = isSaving ? '#4cd964' : '#ff6b6b';
+
+        const textWidth = ctx.measureText(text).width;
+        const padX = 6;
+        const boxW = textWidth + padX * 2;
+        const boxH = 18;
+        const boxX = centerX - boxW / 2;
+        const boxY = badgeY - boxH / 2;
+
+        // Pill-Hintergrund zeichnen
+        ctx.fillStyle = bgColor;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(boxX, boxY, boxW, boxH, 4);
+        } else {
+          ctx.rect(boxX, boxY, boxW, boxH);
+        }
+        ctx.fill();
+
+        // Text zeichnen
+        ctx.fillStyle = txtColor;
+        ctx.fillText(text, centerX, badgeY);
+      });
+
+      ctx.restore();
+    }
+  };
+
+  async function init() {
+    const entRes = await fetch('/api/weather_twin/entities');
+    const entData = await entRes.json();
+    if (entData.entities) {
+      allEntities = entData.entities;
+      populateDropdowns();
+    }
+    const cfgRes = await fetch('/api/weather_twin/settings');
+    const cfg = await cfgRes.json();
+    applySettingsToForm(cfg);
+    await loadComparison();
+  }
+
+  function populateDropdowns() {
+    const tempSel = document.getElementById('cfgTemp');
+    const gasSel = document.getElementById('cfgGas');
+    const wpSel = document.getElementById('cfgWp');
+    const dhwSel = document.getElementById('cfgWpDhw');
+    const extraSel = document.getElementById('cfgExtra');
+
+    [tempSel, gasSel, wpSel, dhwSel, extraSel].forEach(s => s.innerHTML = '');
+    dhwSel.add(new Option('-- Keine separate Warmwasser-Entität --', ''));
+
+    allEntities.forEach(e => {
+      const label = `${e.statistic_id} (${e.unit_of_measurement || 'no unit'})`;
+      tempSel.add(new Option(label, e.statistic_id));
+      gasSel.add(new Option(label, e.statistic_id));
+      wpSel.add(new Option(label, e.statistic_id));
+      dhwSel.add(new Option(label, e.statistic_id));
+      extraSel.add(new Option(label, e.statistic_id));
+    });
+  }
+
+  function applySettingsToForm(cfg) {
+    document.getElementById('cfgTemp').value = cfg.temp_sensor;
+    document.getElementById('cfgGas').value = cfg.gas_sensor;
+    document.getElementById('cfgWp').value = cfg.wp_sensor;
+    document.getElementById('cfgWpDhw').value = cfg.wp_dhw_sensor || '';
+    document.getElementById('cfgPriceElec').value = cfg.price_elec;
+    document.getElementById('cfgPriceGas').value = cfg.price_gas;
+    document.getElementById('cfgMinDays').value = cfg.search_days_min;
+    document.getElementById('cfgMaxDays').value = cfg.search_days_max;
+    document.getElementById('cfgPushSensor').checked = cfg.push_ha_sensor;
+
+    const extraSel = document.getElementById('cfgExtra');
+    Array.from(extraSel.options).forEach(opt => {
+      opt.selected = (cfg.extra_sensors || []).includes(opt.value);
+    });
+  }
+
+  async function saveConfig() {
+    const extraSel = document.getElementById('cfgExtra');
+    const selectedExtra = Array.from(extraSel.selectedOptions).map(o => o.value);
+
+    const payload = {
+      temp_sensor: document.getElementById('cfgTemp').value,
+      gas_sensor: document.getElementById('cfgGas').value,
+      wp_sensor: document.getElementById('cfgWp').value,
+      wp_dhw_sensor: document.getElementById('cfgWpDhw').value,
+      extra_sensors: selectedExtra,
+      price_elec: parseFloat(document.getElementById('cfgPriceElec').value) || 0.29,
+      price_gas: parseFloat(document.getElementById('cfgPriceGas').value) || 0.11,
+      search_days_min: parseInt(document.getElementById('cfgMinDays').value) || 180,
+      search_days_max: parseInt(document.getElementById('cfgMaxDays').value) || 550,
+      push_ha_sensor: document.getElementById('cfgPushSensor').checked
+    };
+
+    await fetch('/api/weather_twin/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    switchTab('dash');
+    await loadComparison();
+  }
+
+  function renderChart() {
+    const ctx = document.getElementById('twinChart').getContext('2d');
+    if (chartInstance) chartInstance.destroy();
+
+    const chronological = [...cachedHistory].reverse();
+    const labels = chronological.map(r => r.target_date.slice(0, 6)); // z.B. "25.10."
+
+    let datasets = [];
+    let yAxisTitle = '';
+
+    if (currentChartMode === 'cost') {
+      yAxisTitle = 'Kosten (€)';
+    } else if (currentChartMode === 'energyThermal') {
+      yAxisTitle = 'Thermische Energie (kWh_th)';
+    } else {
+      yAxisTitle = 'Elektrische / Brennwert-Energie (kWh)';
+    }
+
+    const metricsList = chronological.map(r => getRowMetrics(r, currentChartMode));
+
+    datasets = [
+      {
+        type: 'bar',
+        label: 'Heute: Heizung (H)',
+        data: metricsList.map(m => m.heuteH),
+        backgroundColor: '#0088cc',
+        stack: 'today',
+        yAxisID: 'y'
+      },
+      {
+        type: 'bar',
+        label: 'Heute: Warmwasser (WW)',
+        data: metricsList.map(m => m.heuteWW),
+        backgroundColor: '#2b5c8f',
+        stack: 'today',
+        yAxisID: 'y'
+      },
+      {
+        type: 'bar',
+        label: 'Heute: Klima (K)',
+        data: metricsList.map(m => m.heuteK),
+        backgroundColor: '#008891',
+        stack: 'today',
+        yAxisID: 'y'
+      },
+      {
+        type: 'bar',
+        label: 'Damals: Gas',
+        data: chronological.map((r, i) => r.matched ? metricsList[i].damalsGas : null),
+        backgroundColor: '#d9822b',
+        stack: 'hist',
+        yAxisID: 'y'
+      },
+      {
+        type: 'bar',
+        label: 'Damals: Strom (H/WW/K)',
+        data: chronological.map((r, i) => r.matched ? metricsList[i].damalsStrom : null),
+        backgroundColor: '#9c7a23',
+        stack: 'hist',
+        yAxisID: 'y'
+      },
+      {
+        type: 'line',
+        label: 'Ø Temp Aktuell (°C)',
+        data: chronological.map(r => r.temp_today),
+        borderColor: '#81c784',
+        backgroundColor: '#81c784',
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 2,
+        yAxisID: 'yTemp'
+      }
+    ];
+
+    chartInstance = new Chart(ctx, {
+      plugins: [diffBadgePlugin],
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: {
+          padding: { top: 26 }
+        },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          diffBadgePlugin: {
+            chronological: chronological
+          },
+          legend: { labels: { color: '#e1e1e1', font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              afterTitle: function(context) {
+                const idx = context[0].dataIndex;
+                const row = chronological[idx];
+                if (!row) return '';
+                const zones = `22-6h: ${fmtTemp(row.t_night)}°C | 6-14h: ${fmtTemp(row.t_morn)}°C | 14-22h: ${fmtTemp(row.t_aft)}°C`;
+                return row.matched
+                  ? `${zones}\nMedian aus ${row.match_count} Zwillingstagen`
+                  : `${zones}\nKeine passenden Zwillingstage (±1°C)`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: { ticks: { color: '#9b9b9b' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+          y: {
+            type: 'linear',
+            position: 'left',
+            beginAtZero: true,
+            grace: '15%',
+            title: { display: true, text: yAxisTitle, color: '#9b9b9b' },
+            ticks: { color: '#e1e1e1' },
+            grid: { color: 'rgba(255,255,255,0.07)' }
+          },
+          yTemp: {
+            type: 'linear',
+            position: 'right',
+            title: { display: true, text: 'Temperatur (°C)', color: '#81c784' },
+            ticks: { color: '#81c784' },
+            grid: { drawOnChartArea: false }
+          }
+        }
+      }
+    });
+  }
+
+  function renderTable() {
+    const thTotal = document.getElementById('thTotalCol');
+    if (currentChartMode === 'cost') {
+      thTotal.textContent = 'Gesamtkosten';
+    } else if (currentChartMode === 'energyThermal') {
+      thTotal.textContent = 'Wärmebedarf (COP)';
+    } else {
+      thTotal.textContent = 'Gesamtverbrauch';
+    }
+
+    const tbody = document.getElementById('historyBody');
+    tbody.innerHTML = '';
+    if (!cachedHistory.length) return;
+
+    // 1. Zeilen-Metriken für aktiven Modus berechnen + Maximum über alle 14 Tage ermitteln
+    const rowMetrics = cachedHistory.map(row => getRowMetrics(row, currentChartMode));
+    let maxDayTotal = 0.01;
+    rowMetrics.forEach((m, idx) => {
+      if (m.heuteTotal > maxDayTotal) maxDayTotal = m.heuteTotal;
+      if (cachedHistory[idx].matched && m.damalsTotal > maxDayTotal) maxDayTotal = m.damalsTotal;
+    });
+
+    // 2. Tabellenzeilen aufbauen
+    cachedHistory.forEach((row, idx) => {
+      const m = rowMetrics[idx];
+      const tr = document.createElement('tr');
+
+      // SPALTE 1: Datum + Vergleichstage-Badge & Temperaturen darunter
+      const matchBadgeHtml = row.matched
+        ? `<span class="twin-pill" title="Median aus ${row.match_count} historischen Zwillingstagen">${row.match_count}T</span>`
+        : `<span class="twin-pill" style="opacity:0.5;">0T</span>`;
+      const col1Html = `
+        <div style="font-weight:700; color:#fff;">${row.target_date}${matchBadgeHtml}</div>
+        <div style="font-size:0.8rem; color:var(--muted); margin-top:3px;">
+          ${fmtTemp(row.t_night)} / ${fmtTemp(row.t_morn)} / ${fmtTemp(row.t_aft)} °C
+        </div>
+      `;
+
+      // SPALTE 2: Gesamtkosten / Gesamtverbrauch direkt untereinander
+      const col2Html = `
+        <div class="val-today">${fmtNum(m.heuteTotal, m.decimals)} ${m.unit}</div>
+        <div class="val-hist-line">
+          <span class="val-vs">vs. </span>
+          <span class="val-hist">${row.matched ? `${fmtNum(m.damalsTotal, m.decimals)} ${m.unit}` : '--'}</span>
+        </div>
+      `;
+
+      // SPALTE 3: Ersparnis (Absolut + Prozentual)
+      let col3Html = '<span style="color:var(--muted);">--</span>';
+      if (row.matched && m.damalsTotal > 0) {
+        const diff = m.damalsTotal - m.heuteTotal; // positiv = Ersparnis (Heute < Damals)
+        const isSaving = m.heuteTotal <= m.damalsTotal;
+        const pctChange = Math.round(((m.heuteTotal - m.damalsTotal) / m.damalsTotal) * 100);
+        const pctStr = `${pctChange > 0 ? '+' : ''}${pctChange}%`;
+
+        // Vorzeichen für Zeile 1: Bei Ersparnis "+" vor dem eingesparten Betrag, bei Mehrkosten "-"
+        const mainSign = diff >= 0 ? '+' : '';
+        const mainStr = `${mainSign}${fmtNum(diff, m.decimals)} ${m.unit}`;
+
+        col3Html = `
+          <div class="sav-badge ${isSaving ? 'good' : 'bad'}">
+            <span class="sav-main">${mainStr}</span>
+            <span class="sav-pct">(${pctStr})</span>
+          </div>
+        `;
+      }
+
+      // SPALTE 4: Gestapelte Mini-Balken + kompakte Info rechts
+      const todayWidthPct = Math.min(100, Math.max(0, (m.heuteTotal / maxDayTotal) * 100));
+      const histWidthPct = row.matched ? Math.min(100, Math.max(0, (m.damalsTotal / maxDayTotal) * 100)) : 0;
+
+      const hSegPct = m.heuteTotal > 0 ? (m.heuteH / m.heuteTotal) * 100 : 0;
+      const wwSegPct = m.heuteTotal > 0 ? (m.heuteWW / m.heuteTotal) * 100 : 0;
+      const kSegPct = m.heuteTotal > 0 ? (m.heuteK / m.heuteTotal) * 100 : 0;
+
+      const gasSegPct = (row.matched && m.damalsTotal > 0) ? (m.damalsGas / m.damalsTotal) * 100 : 0;
+      const stromSegPct = (row.matched && m.damalsTotal > 0) ? (m.damalsStrom / m.damalsTotal) * 100 : 0;
+
+      // Aussagekräftige Tooltips (immer mit Euro UND kWh)
+      const ttHeuteH = `Heute Heizung: ${fmtNum(m.raw.h_eur, 2)} € (${fmtNum(m.raw.h_kwh, 1)} kWh)`;
+      const ttHeuteWW = `Heute Warmwasser: ${fmtNum(m.raw.ww_eur, 2)} € (${fmtNum(m.raw.ww_kwh, 1)} kWh)`;
+      const ttHeuteK = `Heute Klima: ${fmtNum(m.raw.k_eur, 2)} € (${fmtNum(m.raw.k_kwh, 1)} kWh)`;
+      const ttDamalsGas = `Damals Gas: ${fmtNum(m.raw.gas_eur, 2)} € (${fmtNum(m.raw.gas_kwh, 1)} kWh)`;
+      const ttDamalsStrom = `Damals Strom (H/WW/K): ${fmtNum(m.raw.hist_elec_eur, 2)} € (${fmtNum(m.raw.hist_elec_kwh, 1)} kWh)`;
+
+      // Rechtsbündige Zusatz-Info (zeigt im Kosten-Tab die kWh, und in den kWh-Tabs die Euro)
+      const sideInfoHtml = currentChartMode === 'cost'
+        ? `<div>(${fmtNum(m.raw.today_kwh, 1)} kWh)</div><div style="opacity:0.75;">(${row.matched ? fmtNum(m.raw.hist_total_kwh, 1) + ' kWh' : '--'})</div>`
+        : `<div>(${fmtNum(m.raw.today_eur, 2)} €)</div><div style="opacity:0.75;">(${row.matched ? fmtNum(m.raw.hist_total_eur, 2) + ' €' : '--'})</div>`;
+
+      const col4Html = `
+        <div class="vis-cell">
+          <div class="bars-stack">
+            <!-- Oberer Balken: Heute -->
+            <div class="bar-track" title="Heute Gesamt: ${fmtNum(m.raw.today_eur, 2)} € (${fmtNum(m.raw.today_kwh, 1)} kWh)">
+              <div class="bar-fill" style="width: ${todayWidthPct.toFixed(1)}%;">
+                <div class="bar-seg" style="width: ${hSegPct.toFixed(1)}%; background: var(--col-h);" title="${ttHeuteH}"></div>
+                <div class="bar-seg" style="width: ${wwSegPct.toFixed(1)}%; background: var(--col-ww);" title="${ttHeuteWW}"></div>
+                <div class="bar-seg" style="width: ${kSegPct.toFixed(1)}%; background: var(--col-k);" title="${ttHeuteK}"></div>
+              </div>
+            </div>
+            <!-- Unterer Balken: Damals -->
+            <div class="bar-track" title="${row.matched ? `Damals Gesamt: ${fmtNum(m.raw.hist_total_eur, 2)} € (${fmtNum(m.raw.hist_total_kwh, 1)} kWh)` : 'Kein Wetter-Zwilling gefunden'}">
+              ${row.matched ? `
+                <div class="bar-fill" style="width: ${histWidthPct.toFixed(1)}%;">
+                  <div class="bar-seg" style="width: ${gasSegPct.toFixed(1)}%; background: var(--col-gas);" title="${ttDamalsGas}"></div>
+                  <div class="bar-seg" style="width: ${stromSegPct.toFixed(1)}%; background: var(--col-hist-elec);" title="${ttDamalsStrom}"></div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+          <div class="vis-side-info">
+            ${sideInfoHtml}
+          </div>
+        </div>
+      `;
+
+      tr.innerHTML = `
+        <td>${col1Html}</td>
+        <td>${col2Html}</td>
+        <td>${col3Html}</td>
+        <td>${col4Html}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function loadComparison() {
+    const errEl = document.getElementById('errorBanner');
+    errEl.classList.add('hidden');
+
+    const res = await fetch('/api/weather_twin/compare?days=14');
+    const data = await res.json();
+
+    if (!res.ok || data.error) {
+      errEl.textContent = data.error || 'Fehler beim Abrufen der Vergleichsdaten.';
+      errEl.classList.remove('hidden');
+      switchTab('config');
+      return;
+    }
+
+    cachedHistory = data.history || [];
+    const total14dSavings = cachedHistory
+      .filter(r => r.matched && r.savings_eur !== null)
+      .reduce((acc, r) => acc + r.savings_eur, 0);
+
+    const sav14El = document.getElementById('dSavings14d');
+    const sign14 = total14dSavings >= 0 ? '+' : '';
+    sav14El.textContent = `(14T: ${sign14}${fmtNum(total14dSavings, 2)} €)`;
+    sav14El.style.color = total14dSavings >= 0 ? 'var(--success)' : 'var(--danger)';
+
+    const t = data.today;
+    if (t) {
+      document.getElementById('dMatchBadge').textContent = t.matched
+        ? `${t.match_count} Zwillingstage`
+        : 'Kein Match';
+      document.getElementById('dTempZones').textContent = `${fmtTemp(t.t_night)} / ${fmtTemp(t.t_morn)} / ${fmtTemp(t.t_aft)} °C`;
+      document.getElementById('dTempSub').textContent = `22–6h | 6–14h | 14–22h (Tages-Ø: ${fmtTemp(t.temp_today)} °C)`;
+
+      document.getElementById('dElecToday').textContent = `${fmtNum(t.total_elec_kwh, 2)} kWh`;
+      document.getElementById('dElecSub').textContent = `H: ${fmtNum(t.wp_kwh, 2)} | WW: ${fmtNum(t.wp_dhw_kwh, 2)} | K: ${fmtNum(t.extra_kwh, 2)} kWh`;
+
+      document.getElementById('dGasRef').textContent = t.matched
+        ? `${fmtNum(t.gas_reference_kwh + t.hist_total_elec_kwh, 2)} kWh`
+        : 'No match';
+      document.getElementById('dHistSub').textContent = t.matched
+        ? `Gas: ${fmtNum(t.gas_reference_kwh, 1)} | H: ${fmtNum(t.hist_wp_kwh, 1)} | WW: ${fmtNum(t.hist_dhw_kwh, 1)} | K: ${fmtNum(t.hist_extra_kwh, 1)} kWh`
+        : 'Keine Referenz im ±1,0 °C Raster';
+
+      document.getElementById('dCostWp').textContent = `${fmtNum(t.cost_wp, 2)} €`;
+      document.getElementById('dCostWpDetail').textContent = `H: ${fmtNum(t.cost_wp_detail.h, 2)} € | WW: ${fmtNum(t.cost_wp_detail.ww, 2)} € | K: ${fmtNum(t.cost_wp_detail.k, 2)} €`;
+
+      document.getElementById('dCostGas').textContent = t.matched ? `${fmtNum(t.cost_hist_total, 2)} €` : '--';
+      document.getElementById('dCostHistDetail').textContent = t.matched
+        ? `Gas: ${fmtNum(t.cost_hist_detail.gas, 2)} € | H: ${fmtNum(t.cost_hist_detail.h, 2)} € | WW: ${fmtNum(t.cost_hist_detail.ww, 2)} € | K: ${fmtNum(t.cost_hist_detail.k, 2)} €`
+        : '--';
+
+      const savEl = document.getElementById('dSavings');
+      if (t.matched && t.savings_eur !== null) {
+        const sign = t.savings_eur >= 0 ? '+' : '';
+        savEl.textContent = `${sign}${fmtNum(t.savings_eur, 2)} €`;
+        savEl.style.color = t.savings_eur >= 0 ? 'var(--success)' : 'var(--danger)';
+      } else {
+        savEl.textContent = '--';
+        savEl.style.color = 'var(--text)';
+      }
+    }
+
+    renderChart();
+    renderTable();
+  }
+
+  init();
+</script>
+</body>
+</html>
